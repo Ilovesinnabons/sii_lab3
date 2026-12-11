@@ -1,0 +1,338 @@
+@page "/"
+@using System.Globalization
+@inject IRuleFileService Files
+
+<div class="app">
+    <header>
+        <h1>ЛР3. Нечёткие системы логического вывода</h1>
+        <span class="sub">Подбор темпа музыкального сопровождения к сцене</span>
+    </header>
+
+    <div class="cols">
+        <section>
+            <div class="card">
+                <h2>База знаний</h2>
+                <div class="row">
+                    <button class="@(fileName == "rules_1in.txt" ? "on" : "")" @onclick='() => LoadBundled("rules_1in.txt")'>1 вход</button>
+                    <button class="@(fileName == "rules_3in.txt" ? "on" : "")" @onclick='() => LoadBundled("rules_3in.txt")'>3 входа</button>
+                    <button @onclick="PickFile">Открыть файл…</button>
+                    <span class="muted">Файл: @fileName</span>
+                </div>
+                <textarea @bind="text" rows="12" spellcheck="false"></textarea>
+                <div class="row">
+                    <button @onclick="Apply">Применить изменения</button>
+                    @if (kb != null)
+                    {
+                        <span class="muted">Переменных: @kb.Variables.Count, правил: @kb.Rules.Count</span>
+                    }
+                </div>
+                @if (error != null)
+                {
+                    <div class="error">@error</div>
+                }
+            </div>
+
+            @if (kb != null)
+            {
+                <div class="card">
+                    <h2>Функции принадлежности</h2>
+                    @foreach (var v in kb.Variables)
+                    {
+                        <h3>@v.Title <span class="muted">(@v.Name, @(v.IsOutput ? "выход" : "вход"))</span></h3>
+                        @MfChart(v)
+                    }
+                </div>
+
+                <div class="card">
+                    <h2>Правила и уровни истинности посылок</h2>
+                    <table class="rules">
+                        <tr><th>№</th><th>Правило</th><th>α<sub>i</sub></th></tr>
+                        @foreach (var t in result?.Rules ?? new())
+                        {
+                            <tr class="@(t.Alpha > 0 ? "fired" : "")">
+                                <td>@t.Rule.Number</td>
+                                <td>@t.Rule</td>
+                                <td class="num">
+                                    <div class="bar" style="width:@((t.Alpha * 60).ToString("0", CultureInfo.InvariantCulture))px"></div>
+                                    @t.Alpha.ToString("0.00", Ru)
+                                </td>
+                            </tr>
+                        }
+                    </table>
+                    @if (settings.Mechanism != Mechanism.TruthLevels)
+                    {
+                        <p class="muted">Для композиционных механизмов показана высота пересечения A′ и A<sub>i</sub> — справочно.</p>
+                    }
+                </div>
+            }
+        </section>
+
+        @if (kb != null && result != null)
+        {
+            <section>
+                <div class="card">
+                    <h2>Входные данные</h2>
+                    @foreach (var v in kb.Inputs)
+                    {
+                        var inp = inputs[v.Name];
+                        <div class="input">
+                            <label>@v.Title</label>
+                            <input type="range" min="@Inv(v.Min)" max="@Inv(v.Max)" step="@Inv((v.Max - v.Min) / 200)"
+                                   @bind="inp.Value" @bind:event="oninput" @bind:culture="CultureInfo.InvariantCulture" @bind:after="Run" />
+                            <input type="number" step="any" @bind="inp.Value" @bind:after="Run" />
+                            <span class="muted">размытость</span>
+                            <input type="number" step="any" min="0" class="small" @bind="inp.Spread" @bind:after="RunAll" />
+                        </div>
+                    }
+                    <p class="muted">Размытость 0 — чёткое значение (синглтон); иначе вход — треугольное множество «около x» с полушириной, равной размытости.</p>
+                </div>
+
+                <div class="card">
+                    <h2>Параметры вывода</h2>
+                    <div class="grid2">
+                        <label>Механизм вывода</label>
+                        <select @bind="settings.Mechanism" @bind:after="RunAll">
+                            @foreach (var m in Enum.GetValues<Mechanism>())
+                            {
+                                <option value="@m" disabled="@(m != Mechanism.TruthLevels && !canCompose)">@Ops.Title(m)</option>
+                            }
+                        </select>
+                        <label>Импликация</label>
+                        <select @bind="settings.Implication" @bind:after="Run">
+                            @foreach (var i in Ops.AllImplications)
+                            {
+                                <option value="@i">@Ops.Title(i): @Ops.Formula(i)</option>
+                            }
+                        </select>
+                        <label>Композиция</label>
+                        <select @bind="settings.Composition" @bind:after="RunAll">
+                            <option value="@TNorm.Min">max-min</option>
+                            <option value="@TNorm.Prod">max-prod</option>
+                        </select>
+                        <label>Связка «И»</label>
+                        <select @bind="settings.And" @bind:after="RunAll">
+                            <option value="@TNorm.Min">min</option>
+                            <option value="@TNorm.Prod">произведение</option>
+                        </select>
+                        <label>Агрегация правил</label>
+                        <select @bind="settings.Aggregation" @bind:after="RunAll">
+                            @foreach (var a in Enum.GetValues<Aggregation>())
+                            {
+                                <option value="@a">@Ops.Title(a)</option>
+                            }
+                        </select>
+                        <label>Дефаззификация</label>
+                        <select @bind="settings.Defuzz" @bind:after="RunAll">
+                            @foreach (var d in Enum.GetValues<Defuzzification>())
+                            {
+                                <option value="@d">@Ops.Title(d)</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <div class="card result">
+                    <h2>Результат</h2>
+                    <div class="answer">
+                        @if (double.IsNaN(result.Value))
+                        {
+                            <span>Выход не определён (B′ пусто или постоянно)</span>
+                        }
+                        else
+                        {
+                            var best = kb.Output.BestTerm(result.Value);
+                            <span>@kb.Output.Title: <b>@result.Value.ToString("0.0", Ru)</b></span>
+                            <span class="muted"> — ближе всего терм «@best.term.Name» (μ = @best.mu.ToString("0.00", Ru))</span>
+                        }
+                    </div>
+                    @ResultChart()
+                    <p class="muted">
+                        Агрегация: @Ops.Title(result.AggregationUsed);
+                        уровень неопределённости min B′(y) = @result.Floor.ToString("0.00", Ru)
+                    </p>
+                </div>
+
+                <div class="card">
+                    <h2>Сравнение импликаций</h2>
+                    <table class="cmp">
+                        <tr>
+                            <th>Импликация</th>
+                            @foreach (var m in mechanisms)
+                            {
+                                <th>@Ops.Short(m)</th>
+                            }
+                        </tr>
+                        @foreach (var i in Ops.AllImplications)
+                        {
+                            <tr>
+                                <td>@Ops.Title(i)</td>
+                                @foreach (var m in mechanisms)
+                                {
+                                    double val = comparison[(i, m)];
+                                    <td class="num @(i == settings.Implication && m == settings.Mechanism ? "cur" : "")">
+                                        @(double.IsNaN(val) ? "—" : val.ToString("0.0", Ru))
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </table>
+                </div>
+
+                @if (canCompose)
+                {
+                    <div class="card">
+                        <h2>Характеристика «вход — выход»</h2>
+                        @CharacteristicChart()
+                        <p class="muted">Выход системы при изменении входа по всему диапазону (механизм, дефаззификация и размытость — текущие).</p>
+                    </div>
+                }
+            </section>
+        }
+    </div>
+</div>
+
+@code {
+    private static readonly CultureInfo Ru = CultureInfo.GetCultureInfo("ru-RU");
+    private static string Inv(double v) => v.ToString("0.#####", CultureInfo.InvariantCulture);
+
+    private string fileName = "";
+    private string text = "";
+    private string? error;
+    private KnowledgeBase? kb;
+    private bool canCompose;
+    private readonly InferenceSettings settings = new();
+    private Dictionary<string, FuzzyInput> inputs = new();
+    private InferenceResult? result;
+    private Mechanism[] mechanisms = Array.Empty<Mechanism>();
+    private Dictionary<(Implication, Mechanism), double> comparison = new();
+    private Dictionary<Implication, (double[] x, double[] y)> characteristic = new();
+
+    protected override Task OnInitializedAsync() => LoadBundled("rules_1in.txt");
+
+    private async Task LoadBundled(string name)
+    {
+        fileName = name;
+        text = await Files.ReadBundledAsync(name);
+        Apply();
+    }
+
+    private async Task PickFile()
+    {
+        try
+        {
+            var picked = await Files.PickAsync();
+            if (picked == null) return;
+            fileName = picked.Value.name;
+            text = picked.Value.text;
+            Apply();
+        }
+        catch (Exception ex)
+        {
+            error = "Не удалось открыть файл: " + ex.Message;
+        }
+    }
+
+    private void Apply()
+    {
+        try
+        {
+            var parsed = KnowledgeBase.Parse(text);
+            kb = parsed;
+            error = null;
+        }
+        catch (FormatException ex)
+        {
+            error = ex.Message;
+            return;
+        }
+
+        canCompose = InferenceEngine.SupportsComposition(kb);
+        mechanisms = canCompose ? Enum.GetValues<Mechanism>() : new[] { Mechanism.TruthLevels };
+        if (!canCompose) settings.Mechanism = Mechanism.TruthLevels;
+
+        // начальные значения входов — середина диапазона (сохраняем, если переменная уже была)
+        var old = inputs;
+        inputs = kb.Inputs.ToDictionary(v => v.Name,
+            v => old.TryGetValue(v.Name, out var o) && o.Value >= v.Min && o.Value <= v.Max
+                ? o : new FuzzyInput { Value = Math.Round(v.Min + (v.Max - v.Min) * 0.725, 2) });
+        RunAll();
+    }
+
+    /// <summary>Пересчёт при изменении входного значения или импликации.</summary>
+    private void Run()
+    {
+        if (kb == null) return;
+        result = InferenceEngine.Infer(kb, inputs, settings);
+        comparison.Clear();
+        foreach (var i in Ops.AllImplications)
+            foreach (var m in mechanisms)
+            {
+                var s = settings.Clone();
+                s.Implication = i;
+                s.Mechanism = m;
+                comparison[(i, m)] = InferenceEngine.Infer(kb, inputs, s).Value;
+            }
+    }
+
+    /// <summary>Полный пересчёт, включая характеристику «вход — выход» (не зависит от текущего значения входа).</summary>
+    private void RunAll()
+    {
+        Run();
+        characteristic.Clear();
+        if (kb == null || !canCompose) return;
+        double spread = inputs[kb.Inputs.First().Name].Spread;
+        foreach (var i in Ops.AllImplications)
+        {
+            var s = settings.Clone();
+            s.Implication = i;
+            characteristic[i] = InferenceEngine.Characteristic(kb, s, spread);
+        }
+    }
+
+    private MarkupString MfChart(LinguisticVariable v)
+    {
+        var x = v.Grid(301);
+        var p = new SvgPlot(v.Min, v.Max, 0, 1.3, 560, 165) { XLabel = v.Name, YLabel = "μ" };
+        for (int t = 0; t < v.Terms.Count; t++)
+        {
+            var term = v.Terms[t];
+            string c = SvgPlot.Palette[t % SvgPlot.Palette.Length];
+            p.Line(x, x.Select(term.Mu).ToArray(), c);
+            double peak = x.MaxBy(term.Mu);
+            double right = x.Where(xx => term.Mu(xx) >= 0.999).DefaultIfEmpty(peak).Max();
+            p.Label((peak + right) / 2, t % 2 == 0 ? 1.05 : 1.18, term.Name.Replace('_', ' '), c, 10);
+        }
+        if (!v.IsOutput && inputs.TryGetValue(v.Name, out var inp))
+        {
+            if (!inp.IsCrisp)
+                p.Line(x, x.Select(inp.Mu).ToArray(), "#111827", 1.2, dash: true);
+            p.VLine(inp.Value, "#111827");
+        }
+        return p.Render();
+    }
+
+    private MarkupString ResultChart()
+    {
+        var o = kb!.Output;
+        var p = new SvgPlot(o.Min, o.Max, 0, 1.05, 560, 200) { XLabel = o.Name, YLabel = "μ" };
+        var y = result!.Y;
+        foreach (var term in o.Terms)
+            p.Line(y, y.Select(term.Mu).ToArray(), "#cbd5e1", 1);
+        p.Line(y, result.Mu, "#2563eb", 2.2, legend: "B′(y)", fillOpacity: 0.18);
+        p.VLine(result.Value, "#dc2626", double.IsNaN(result.Value) ? null : result.Value.ToString("0.0", Ru));
+        return p.Render();
+    }
+
+    private MarkupString CharacteristicChart()
+    {
+        var xv = kb!.Inputs.First();
+        var o = kb.Output;
+        var p = new SvgPlot(xv.Min, xv.Max, o.Min, o.Max, 560, 250) { XLabel = xv.Name, YLabel = o.Name, LegendLeft = true };
+        int k = 0;
+        foreach (var (imp, (xs, ys)) in characteristic)
+            p.Line(xs, ys, SvgPlot.Palette[k++ % SvgPlot.Palette.Length], imp == settings.Implication ? 2.6 : 1.4,
+                legend: Ops.Title(imp));
+        p.VLine(inputs[xv.Name].Value, "#111827");
+        return p.Render();
+    }
+}

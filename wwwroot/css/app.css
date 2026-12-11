@@ -1,0 +1,32 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; font-size: 14px; color: #111827; background: #f3f4f6; }
+.app { padding: 14px 18px; }
+header { display: flex; align-items: baseline; gap: 14px; margin-bottom: 10px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+h3 { font-size: 13px; margin: 10px 0 2px; font-weight: 600; }
+.sub, .muted { color: #6b7280; font-size: 12px; font-weight: normal; }
+.cols { display: grid; grid-template-columns: minmax(420px, 1fr) minmax(420px, 1fr); gap: 14px; align-items: start; }
+.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+button { border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 6px; padding: 5px 12px; cursor: pointer; font: inherit; }
+button:hover { background: #eef2ff; }
+button.on { background: #2563eb; border-color: #2563eb; color: #fff; }
+textarea { width: 100%; font-family: Consolas, "Courier New", monospace; font-size: 12px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px; }
+select, input[type=number] { font: inherit; padding: 3px 6px; border: 1px solid #cbd5e1; border-radius: 5px; }
+input[type=number] { width: 90px; }
+input.small { width: 64px; }
+.error { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 6px 8px; margin-top: 6px; }
+.input { display: grid; grid-template-columns: 170px 1fr 90px auto 64px; gap: 8px; align-items: center; margin: 6px 0; }
+.grid2 { display: grid; grid-template-columns: 150px 1fr; gap: 6px 10px; align-items: center; }
+.plot { width: 100%; height: auto; display: block; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th, td { border-bottom: 1px solid #e5e7eb; padding: 4px 6px; text-align: left; }
+th { background: #f9fafb; font-weight: 600; }
+td.num { text-align: right; white-space: nowrap; }
+tr.fired td { background: #eff6ff; }
+.bar { display: inline-block; height: 8px; background: #2563eb; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+td.cur { background: #fde68a; font-weight: 600; }
+.answer { font-size: 16px; margin-bottom: 6px; }
+#blazor-error-ui { display: none; position: fixed; bottom: 0; left: 0; right: 0; background: #fef3c7; padding: 8px 16px; }
+#blazor-error-ui .dismiss { cursor: pointer; float: right; }
